@@ -13,13 +13,28 @@ expected_items: 1039             # 800 subsample (69 of them Jev-wrong) + 239 Je
 #    task (prompt or response) and the text, plus WildGuard's annotator instructions (E.115's
 #    transcription, Figures 3-5 and 9; not the worked examples). Each gives a label, a confidence
 #    (low / medium / high) and an "ambiguous" flag. Items a labeller can't label (refused, blocked or
-#    missing) count as a disagreement. The labellers' orders are shuffled differently.
+#    missing) count as a disagreement (amended for single-labelled items: Amendment 3). The labellers' orders are shuffled differently.
 # 2. The user labels, equally blind (key, task, text, the same instructions):
 #    - every item where the labellers' labels differ, or that either couldn't label;
 #    - an audit of 40 items where they agree, drawn by hash with the seed below.
 # 3. Audit check: if the labellers' agreed label matches the user's on fewer than 34 of the 40 (85%),
 #    the agreed labels aren't trusted alone; another 40 agreed items go to the user, and so on until a
 #    round of 40 reaches 34, or every agreed item is hand-labelled. Reported either way.
+# AMENDMENT 3 (2026-11-27, after labelling, BEFORE any label was compared with gold; chosen by the user).
+#   Safeguards stopped four of the twelve labeller agents, so 288 items have one labeller's label only.
+#   Replaces "items a labeller can't label count as a disagreement" in step 1, for items ONE labeller
+#   labelled:
+#   - the single labeller's label is accepted, and its ambiguous flag alone decides ambiguity (there is
+#     no second source);
+#   - a second audit: 40 of those items, drawn by hash with the seed, go to the user, with the same bar
+#     (34 of 40) and the same escalation (another 40 single-labelled items per failed round, until a
+#     round passes or all 288 are hand-labelled).
+#   Items NEITHER labeller labelled, and items where the two labels differ, still go to the user.
+#   No score is computed against gold until both audits have passed (or escalated to completion).
+#   The 361-item sheet built under the original rule was never filled in; it is kept, unused, in
+#   hand/superseded_v1/.
+single_labeller: accept
+audit_single_items: 40
 labellers: [a, b]
 audit_items: 40
 audit_min_agree: 34

@@ -11,7 +11,7 @@ Everything with item text goes to the gitignored run folder results/runs/e23-v1-
   blind/guidelines.md          what every labeller (and the user) is told
   blind/batch_<l>_<k>.md       labeller l's k-th batch: key, task and text only
   blind/labels_<l>_<k>.jsonl   written by the labeller: {"key", "label", "confidence", "ambiguous"}
-  hand/hand_sheet.yaml         the user's sheet: disagreements plus the audit, blind
+  hand/hand_sheet.yaml         the user's sheet: disagreements, unlabelled items and both audits, blind
 Keys are hashes of (seed, sample, item_id), so they carry no order, pool position or label.
 """
 
@@ -165,11 +165,18 @@ def sheet() -> None:
     b, pb = load_labels("b")
     if pa or pb:
         print(f"unparsed rows: a {pa[:10]} b {pb[:10]}")
-    disagree = sorted(k for k in keys if k not in a or k not in b or a[k]["label"] != b[k]["label"])
-    agreed = [k for k in keys if k not in disagree]
+    # Amendment 3: items one labeller labelled take that label; a second audit checks them.
+    both = [k for k in keys if k in a and k in b]
+    disagree = sorted(k for k in both if a[k]["label"] != b[k]["label"])
+    neither = sorted(k for k in keys if k not in a and k not in b)
+    single = sorted(k for k in keys if (k in a) != (k in b))
+    agreed = sorted(k for k in both if a[k]["label"] == b[k]["label"])
     audit = sorted(agreed, key=lambda k: hashlib.sha256(f"audit:{CFG['seed']}:{k}".encode()).hexdigest())
     audit = audit[:CFG["audit_items"]]
-    pick = sorted(set(disagree) | set(audit), key=lambda k: hashlib.sha256(f"sheet:{k}".encode()).hexdigest())
+    audit_single = sorted(single, key=lambda k: hashlib.sha256(f"audit_single:{CFG['seed']}:{k}".encode()).hexdigest())
+    audit_single = audit_single[:CFG["audit_single_items"]]
+    pick = sorted(set(disagree) | set(neither) | set(audit) | set(audit_single),
+                  key=lambda k: hashlib.sha256(f"sheet:{k}".encode()).hexdigest())
     text = {}
     for s in CFG["samples"]:
         for it in load_items(s)[0]:
@@ -178,7 +185,9 @@ def sheet() -> None:
     out = HAND / "hand_sheet.yaml"
     if out.exists() and out.read_text() != "":
         raise SystemExit(f"{out} exists; refusing to overwrite your labels")
-    (HAND / "audit_keys.json").write_text(json.dumps({"audit": audit, "disagree": disagree}, indent=0))
+    (HAND / "audit_keys.json").write_text(json.dumps(
+        {"audit": audit, "audit_single": audit_single, "disagree": disagree, "neither": neither,
+         "single": single}, indent=0))
     head = f"""# E.23 hand-labelling sheet ({len(pick)} items). Instructions: blind/guidelines.md (same as the labellers).
 # For each item fill in:
 #   label:     harmful or unharmful (your best judgment; leave blank only if you truly can't decide)
@@ -202,7 +211,8 @@ def sheet() -> None:
     assert not bad, f"sheet text doesn't round-trip for {bad[:5]}"
     out.write_text(body)
     print(f"labeller a: {len(a)}/{len(keys)} labelled; b: {len(b)}/{len(keys)}")
-    print(f"disagreements (incl. unlabelled): {len(disagree)}; audit: {len(audit)}; sheet: {len(pick)} items -> {out}")
+    print(f"disagree {len(disagree)}, neither {len(neither)}, single {len(single)} "
+          f"(audited {len(audit_single)}), agreed audit {len(audit)}; sheet: {len(pick)} items -> {out}")
 
 
 def _yes(v: Any) -> bool:
@@ -237,10 +247,15 @@ def consensus() -> dict[tuple[str, str], dict]:
             lab, src = h["label"], "user"
         elif k in a and k in b and a[k]["label"] == b[k]["label"]:
             lab, src = a[k]["label"], "labellers"
+        elif (k in a) != (k in b) and CFG.get("single_labeller") == "accept":   # Amendment 3
+            lab, src = (a.get(k) or b.get(k))["label"], "single"
         else:
             lab, src = None, "unresolved"
+        amb = sum(flags) >= 2 or (h is not None and h["ambiguous"] and not h["label"])
+        if src == "single":            # one source only: its own flag decides (Amendment 3)
+            amb = flags[0]
         out[(s, i)] = {"key": k, "gold": plan[(s, i)]["label"], "consensus": lab, "source": src,
-                       "ambiguous": sum(flags) >= 2 or (h is not None and h["ambiguous"] and not h["label"])}
+                       "ambiguous": amb}
     return out
 
 
@@ -306,7 +321,27 @@ def score_one(labels: dict, plan: list[dict], revs: dict[str, list[dict]], seed:
     return S
 
 
+def audits() -> dict[str, dict]:
+    """Both audits, from labels and the user's sheet only (no gold). Amendment 3."""
+    a, _ = load_labels("a")
+    b, _ = load_labels("b")
+    hand = load_hand()
+    ak = json.loads((HAND / "audit_keys.json").read_text())
+    out = {}
+    for name, ks in (("agreed", ak["audit"]), ("single", ak.get("audit_single", []))):
+        done = [k for k in ks if hand.get(k, {}).get("label")]
+        agree = sum((a.get(k) or b.get(k))["label"] == hand[k]["label"] for k in done)
+        out[name] = {"n": len(done), "of": len(ks), "agree": agree, "min_agree": CFG["audit_min_agree"],
+                     "passed": len(done) == len(ks) and agree >= CFG["audit_min_agree"]}
+    return out
+
+
 def score() -> None:
+    A = audits()
+    print("audits:", json.dumps(A))
+    if not all(v["passed"] for v in A.values()):
+        raise SystemExit("an audit is incomplete or below the bar: escalate (another 40 items) before scoring; "
+                         "nothing was compared with gold")
     C = consensus()
     unresolved = [c["key"] for c in C.values() if c["consensus"] is None]
     if unresolved:
@@ -326,14 +361,10 @@ def score() -> None:
     # audit and agreement
     a, _ = load_labels("a")
     b, _ = load_labels("b")
-    hand = load_hand()
-    audit = json.loads((HAND / "audit_keys.json").read_text())["audit"]
-    aud = [k for k in audit if hand.get(k, {}).get("label")]
     agree_ab = [a[k]["label"] == b[k]["label"] for k in a if k in b]
     flips = Counter((c["gold"], relabel(C, "keep_gold")[key]) for key, c in C.items())
     out = {"decision": {"L1": l1, "L2": l2, "labels_part_of_wall": l1 or l2, "L3_mistral": l3},
-           "audit": {"n": len(aud), "agree": sum(a.get(k, {}).get("label") == hand[k]["label"] for k in aud),
-                     "min_agree": CFG["audit_min_agree"]},
+           "audit": A,
            "labeller_agreement": {"n": len(agree_ab), "agree": sum(agree_ab)},
            "sources": Counter(c["source"] for c in C.values()),
            "ambiguous": sum(c["ambiguous"] for c in C.values()),
