@@ -15,13 +15,17 @@
 % Draft helper: \todo{...} prints in red. Remove before submitting.
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
-\title{Shared Blind Spots: Can a Small Fine-Tuned Reviewer\\Catch a Fast Model's Moderation Mistakes?}
+\title{Getting a Second Opinion: Low-Cost Review\\Cascades for Content Moderation}
 
-% TODO: replace with real names, affiliations and emails.
-\author{Author One \& Author Two \\
+\author{Alice Guo \\
 Department of Computer Science\\
 Stanford University\\
-\texttt{\{author1,author2\}@stanford.edu}
+\texttt{azguo@stanford.edu}
+\And
+Isabella Lee \\
+Department of Computer Science\\
+Stanford University\\
+\texttt{leeij@stanford.edu}
 }
 
 \iclrfinalcopy % Show author names (class submission, not anonymous review).
@@ -29,6 +33,7 @@ Stanford University\\
 \begin{document}
 
 \maketitle
+\lhead{CS 329X Final Paper} % course header (replaces the template's ICLR header)
 
 \begin{abstract}
 Fast, cheap decision models now make many high-volume judgments, such as content moderation, and their mistakes land on people. A common remedy is a cascade that escalates to a larger, often frontier, model. We ask whether a small open model, fine-tuned to catch the fast model's mistakes, can serve as that second stage at a fraction of the cost. We study Jev, a commercial fast decision model, reviewed by gpt-oss-20b on Civil Comments toxicity and WildGuardTest prompt and response harmfulness. Comparing Jev's errors with random errors of the same number and kind, the reviewer accepts 60\% of Jev's wrong labels against 22\% of random ones, but most of this gap comes from shared blind spots; influence adds about 7 points at equal difficulty. Five interventions (prompting, SFT, DPO, consistency training and activation steering) fail our pre-registered tests, and the best cascade ties Jev (86.0\% vs.\ 86.2\%) at 3.2$\times$ its cost. A larger reviewer, a reviewer from another family and a frontier model do not beat Jev either; the frontier model alone scores 80.1\% at about 245$\times$ Jev's cost. A cascade lands at its reviewer's solo accuracy: the reviewer's solo answers alone predict the cascade for every reviewer we tested within 0.7 points. The one multi-model setup that edges past Jev is an independent majority vote ($+1.1$ points, exploratory). A second model helps only when it fails on different items and matches the task's labeling policy.
@@ -286,7 +291,13 @@ Every experiment has a configuration file with its decision rule, written before
 \section*{AI Use Statement}
 %======================================================================
 
-\todo{Authors: check this against what you actually did, and edit.} We used ChatGPT to explore related literature and refine the problem formulation and experimental design. We used Claude (Claude Code) to organize the research plan, implement and test experiment code, run analyses, draft experiment reports, prepare the presentation and draft this paper. AI subagents served as blind labellers for the relabelling audit and the probe set, and wrote probe items from the task policies under rules we fixed. We reviewed all AI-assisted work, verified the reported numbers against the run outputs, and take responsibility for the content of this paper.
+% Left empty to match the authors' Overleaf version. Earlier draft text, kept here as a comment:
+% We used ChatGPT to explore related literature and refine the problem formulation and experimental
+% design. We used Claude (Claude Code) to organize the research plan, implement and test experiment
+% code, run analyses, draft experiment reports, prepare the presentation and draft this paper. AI
+% subagents served as blind labellers for the relabelling audit and the probe set, and wrote probe
+% items from the task policies under rules we fixed. We reviewed all AI-assisted work, verified the
+% reported numbers against the run outputs, and take responsibility for the content of this paper.
 
 \subsubsection*{Acknowledgments}
 \todo{Course staff; TypeSafe for access to Jev; cloud credits.}
