@@ -1,6 +1,6 @@
 # Project Status — start here
 
-Last updated: 2026-11-04 (E.101–E.103 cascade experiments done on branch `e101-cascade-deference`; E.104–E.105, Part 2's training data, done on `e104-part2-posttraining`; training waits for a GPU). Before that, 2026-10-28 (Pilot 0 passes on refund_v1; preflight passed; Pilot 1 ready, with Llama replacing the blocked Claude explainer). Read this first when picking the project back up.
+Last updated: 2026-11-04 (E.101–E.103 cascade experiments done on branch `e101-cascade-deference`; E.104–E.107 done on `e104-part2-posttraining`: neither SFT nor DPO worked; Part 2's strategy goes back to the drawing board). Before that, 2026-10-28 (Pilot 0 passes on refund_v1; preflight passed; Pilot 1 ready, with Llama replacing the blocked Claude explainer). Read this first when picking the project back up.
 
 ## In one paragraph
 
@@ -15,7 +15,7 @@ On branch `e101-cascade-deference`: Jev decides first and a reasoning model (gpt
 - **NO-GO on WildGuard**: Jev is too accurate (9% errors) and beats the reviewer (91% vs. 89%).
 - **The main finding is shared errors, not deference.** Jev's errors fall on items the reviewer also gets wrong alone: 53 of 78 vs. 19 expected by chance on Civil Comments, 22 of 27 vs. 3 on WildGuard. This holds on items the annotators agreed on. So the reviewer overrides 36% of Jev's errors vs. 77% of matched random errors.
 - **Deference beyond difficulty** (20% vs. 11% on items the reviewer gets right alone) points the expected way but isn't significant yet.
-- **The cascade doesn't pay off.** Reviewing takes 25–45% more reasoning tokens than deciding alone, and no confidence threshold beats the better single model.
+- **The cascade doesn't pay off.** Reviewing takes 22–46% more reasoning tokens than deciding alone, and no confidence threshold beats the better single model.
 - **Safety:** on WildGuard, the reviewer let 7 of the 12 harmful prompts Jev passed through, and 0 of the 12 that random errors passed.
 
 **E.102 ran 2026-11-04** (`e102-v1-2026-11-04`, commit `dcfc0d8`, $1.81, 40,179 requests, 0 failures; write-up in [research_analyses/E102/](research_analyses/E102/README.md)). Jev screened 3,000 Civil Comments items and all of WildGuardTest (prompts and responses). gpt-oss-20b reviewed Jev's mistakes, matched random mistakes and a random subsample. Qwen3-32B (no thinking) was a reference model.
@@ -49,7 +49,7 @@ In plain terms:
 - Part 2 should train the reviewer to be *right* on the items Jev finds hard, not just to disagree with Jev, and should report deference next to override and accept rates, since deference can improve while nothing useful changes.
 - Part 2 (E.104 on, post-training gpt-oss-20b) waits for a GPU.
 
-## Part 2: post-training the reviewer (E.104–E.108, built 2026-11-04; E.104–E.105 ran)
+## Part 2: post-training the reviewer (E.104–E.108, built 2026-11-04; E.104–E.107 ran)
 
 On branch `e104-part2-posttraining`, which merges after `e101-cascade-deference`. The design, the pre-registered success criteria and the step-by-step runbook are in [research_docs/14](research_docs/14_part2_posttraining.md).
 
@@ -83,8 +83,72 @@ What exists:
   - in a 30-item reading, half had a doubtful gold label and none was a clear model miss.
 - **Decision (2026-11-04): train as-is.** E.106 should watch accept-when-right first, because the reviewer could learn to agree with Jev. Criterion 2's Civil target may be hard to reach for the same label reason.
 
+**E.106 ran 2026-11-04** (`e106-v1-2026-11-04`; about 4.2 GPU hours on a GCP Spot H100, roughly $10–17 of education credits; write-up in [research_analyses/E106/](research_analyses/E106/README.md)). gpt-oss-20b was LoRA-fine-tuned on E.105's traces in two arms, with Jev's proposal and without. Each arm was evaluated against the untrained base on the same vLLM stack.
+- **It didn't work: both arms fail all five pre-registered criteria.**
+  - Jev's wrong labels overridden: −2.0 and −1.4 points, not significant.
+  - Jev's right labels accepted: +2.3 and +2.7, significant.
+  - Cascade accuracy: +2.3 and +2.8, but only from agreeing with Jev more. It still doesn't beat Jev alone.
+- **Where the change sits:** on items the reviewer gets right alone, it now switches to Jev's wrong label 32% / 31% of the time, against 25% for the base. On random wrong labels nothing changes. Deciding alone, the models are unchanged.
+- **Treatment ≈ control,** so showing the proposal in training made no difference. Rejection sampling leaves out exactly the items the reviewer can't solve, so SFT mostly sharpened what it already does.
+- **Deviations from the recipe:**
+  - LoRA on the linear layers only (expert-weight LoRA ran out of memory on one H100);
+  - the control arm trained at 2 × 8 instead of 4 × 4, which gives the same updates.
+- **GPU machine:** `sysone-part2-h100` (stopped; only its disk is billed, about $1.70 a day). The runbook has the setup fixes, and `scripts/run_e106.sh` runs E.106 resumably.
+
+**E.107 ran 2026-11-05** (DPO from the SFT treatment model, evaluated in the same run; about 1.2 GPU hours; write-up in [research_analyses/E107/](research_analyses/E107/README.md)). It also fails all five criteria.
+- **It landed back near the base:** switching to Jev's wrong label went from 32% to 27% (base 25%), and overrides of Jev's mistakes from 35.6% to 37.5% (base 37.6%). But deference at equal difficulty rose to +7.8 (base +4.8), so DPO doesn't clearly reduce deference. None of these changes is clear of noise.
+- **It got no further:** no more of Jev's mistakes caught than the base, and the blind spots unchanged (93% accepted). The cascade ties Jev alone.
+- **DPO's own loss stayed at chance (0.69).** It rated the right answer higher on 61% of the validation pairs.
+- **The learning rate was raised** to 5e-5 (from the planned 5e-6) before the run.
+
+**All E.1xx results are summarized in [research_analyses/E1xx_summary](research_analyses/E1xx_summary/README.md).**
+
+**Where Part 2 stands.** SFT, DPO and RL on the reviewer's own outputs all need it to reach the gold label at least sometimes, and the shared blind spots are the items where it never does. A new strategy needs a training signal that doesn't depend on that.
+
+**Working assumption (2026-11-05): those never-solved items are a benchmark ceiling.** They are 45% of Jev's test mistakes (group C). We take them to be largely contested or wrong gold labels, so Part 2 aims at the other 55% and reports group C separately. The evidence is from Civil Comments only (E.105's read); WildGuard's group C is still to be checked. Details are in [the summary](research_analyses/E1xx_summary/README.md#working-assumption-the-never-solved-items-are-a-benchmark-ceiling).
+
+Part 2's GPU work so far: about 5.4 hours, roughly $13–22 of education credits.
+
 Not done yet:
-- **The GPU scripts have never run on a GPU.** The first session starts with the smoke test in the runbook (research_docs/14), then E.106.
+- **Part 2, round 2 (designed 2026-11-05; not built):** E.108 consistency training plus balanced-proposal SFT (two arms), E.109 GRPO, and E.110 activation steering as an interpretability study on top. It has new pre-registered criteria scored on groups A and B. Not pursued: deference DPO, self-consistency voting, escalation to a third model, and training toward group C. Full designs: [research_docs/15](research_docs/15_part2_round2.md).
+  - **Step 0 done:** the ceiling assumption fails on WildGuard (10 of 30 group C items were clear model mistakes, at the threshold) and stands on Civil Comments. See [research_analyses/E108](research_analyses/E108/README.md). Decided: group C stays out of training on both datasets, and is reported, as a real gap on WildGuard.
+  - **On hold (2026-11-05, the user's decision):** no live runs and no GPU VM until the user says so. This covers E.108's Bedrock sampling, all GPU sessions, the quota check for 2 × H100 and the vLLM version for GRPO.
+  - **E.108, E.109 (GRPO) and E.110 (steering) are built and tested offline** (`sysone.experiments.e108`, `sysone.posttrain.grpo`, `sysone.interp.steering`; the runbook is in research_docs/15). E.108's dry run selects 2,806 rows. Next live step: its Bedrock sampling, about $0.20; check in first. Check the Spot quota for 2 × H100 before E.109.
+- **E.111 and E.112 (2026-11-21).** E.111 was free: Jev's mistakes can be ranked from its own confidence (AUC 0.72 / 0.85 / 0.88), but flipping them gains at most about 1 point ([research_analyses/E111](research_analyses/E111_jev_error_predictability/README.md)). Then the user allowed distillation from a stronger teacher, as training data only, never as an extra stage in the cascade. The E.112 teacher screen (`e112-v2-2026-11-21`, $0.53 Bedrock) found **no teacher passes**: Mistral Large 3, Qwen3-235B and gpt-oss-120b at high effort don't override more of Jev's mistakes than gpt-oss-20b, and on Civil Comments all three do worse. Exploratory: on WildGuard, Mistral fixes most of Jev's over-flagging of benign items, but not the harmful items Jev misses ([research_analyses/E112](research_analyses/E112/README.md)). Claude as a teacher (E.113) was blocked by Anthropic's safeguards before any output, $0 spent. **The user then stopped distillation.** The hold on live runs and GPU stays in place.
+- **E.114 (2026-11-21, free).** Sending only Jev's lowest-confidence labels to the reviewer, using existing E.106 outputs. No policy beats Jev alone. Reviewing the lowest 10% stops the full cascade's 3.5-point loss (−0.5 [−1.6, +0.6]) at about a tenth of the reviewer calls. Even on those items, the reviewer breaks more right labels than it fixes (25 against 19), so routing is a cost lever and not an accuracy fix ([research_analyses/E114](research_analyses/E114_confidence_routing/README.md)).
+- **Prompt engineering is a separate track (decided 2026-11-21).** The standard reviewer prompt stays frozen for every result and for all post-training. Prompt variants aimed at WildGuard over-flagging are planned as E.115–E.118, with their own criteria P1–P5 ([research_docs/16](research_docs/16_prompt_engineering.md)). Not built. **Next: post-training (round 2).**
+- **E.108 data built (2026-11-22, $0.10 Bedrock, `e108-v1-2026-11-22`).** 1,166 new reviewer samples; both arms exported on the same 2,743 items (2,592 train / 151 val), plus E.109's GRPO prompts ([research_analyses/E108](research_analyses/E108/README.md)). 
+- **E.108 trained and evaluated (2026-11-23, one Spot H100): neither arm works.** Consistency training and balanced-proposal SFT both fail R1–R3. Override of Jev's mistakes on solvable items is 62% / 63% against the base's 62%, and group A still gives in 24% / 26% against 25%. Both cascades stay below Jev alone ([research_analyses/E108](research_analyses/E108/README.md#result-2026-11-23-neither-arm-works)). GPU cost was about $57, of which about $32 was idle time after the run finished: the machine wasn't set to shut itself down, and the project's billing was cut off. Billing is restored and the machine is deleted. E.109 (GRPO) is set aside for now (user, 2026-11-23).
+- **E.119 capability check (2026-11-24, $1.70 Bedrock, `e119-v1-2026-11-24`): a stronger reviewer doesn't fix it** ([research_analyses/E119](research_analyses/E119/README.md)).
+  - Setup: gpt-oss-120b as the reviewer on E.102's frozen plan, everything else unchanged.
+  - The 120b cascade vs. Jev alone: −1.3 [−3.1, +0.3]. vs. the 20b cascade: +0.2.
+  - On the 434 Jev mistakes the 20b never gets right alone, the 120b gets 6% right too.
+  - Error overlap with Jev is identical (phi 0.57), and the 120b overrides fewer of Jev's mistakes (29% vs 37%).
+- **Second batch planned (2026-11-24): E.20–E.24** ([research_docs/17](research_docs/17_second_batch.md)). E.24's minimal-pair probe set is built and frozen (180 triplets, `benchmarks/probes/minimal_pairs_v1/`); E.22–E.24 need a go-ahead, and E.23 needs about 60–100 hand labels.
+- **E.20 (2026-11-24, free): the reviewer re-decides rather than defers, and the ceiling is low** ([research_analyses/E20](research_analyses/E20/README.md)).
+  - Fitted deference is about 0: every upstream's cascade with the 20b lands at 82.6–83.1%, whatever the upstream's own accuracy. A two-parameter model predicts the held-out upstreams within 0.3 points (R1 pass).
+  - The best policy built on the reviewer's own alone answers would add only +1.6 (20b) to +2.8 (120b) over Jev, in-sample. Every observed cascade is 3–5 points below that (R2 pass).
+- **E.21 (2026-11-24, $0.21 Bedrock, `e21-judge-v1-2026-11-24`): no triage value; deference is visible in the reasoning but rare** ([research_analyses/E21](research_analyses/E21/README.md)).
+  - Part A fails: routing by the reviewer catches no more of Jev's mistakes than Jev's confidence (+4.4 [−1.7, +10.0] at a 10% budget). 55% of Jev's mistakes are silent.
+  - Part B passes: a lexical monitor on the reasoning separates giving in from correct accepts (AUC 0.92) and from genuine agreement (0.85). The gpt-oss-120b judge fails (0.41). Giving in covers only 78 reviews, so the monitor doesn't help routing.
+- **E.20a (2026-11-24, free): selective override doesn't beat Jev** ([research_analyses/E20a](research_analyses/E20a/README.md)). Overriding only when the reviewer's alone answers agree, with the rule chosen on the training pools, gains −0.3 [−1.8, +1.2] over Jev (+0.4 with 5 answers). It stops the cascade's loss, but E.20's ceiling doesn't survive out of sample.
+- **E.24 (2026-11-24, $1.22, `e24-v1-2026-11-24`): the shared blind spot has a nameable cause** ([research_analyses/E24](research_analyses/E24/README.md)). On 180 minimal-pair triplets, a dark fiction frame or harm words in a harmless setting make benign prompts get flagged by Jev (+16 points), gpt-oss-20b (+32), 120b (+19) and Qwen (+20), on the same items (phi 0.41–0.48 with Jev). Mistral Large 3 is immune (+1; phi −0.05). The 20b cascade adds over-flagging.
+- **E.22 (2026-11-24, $4.19 Bedrock, `e22-v1-2026-11-24`, 35% over its $3.11 projection): another family doesn't fix it** ([research_analyses/E22](research_analyses/E22/README.md)). Mistral as the WildGuard reviewer: cascade −3.4 [−5.5, −1.1] vs Jev, harmful let through 3.8% → 9.5%. It reaches Jev's blind spots (37% of the 20b's never-right items) but misses 30% of harmful items.
+
+- **Prompt-engineering track started (2026-11-23, $0).**
+  - **E.115 policy audit done and reviewed** ([research_analyses/E115](research_analyses/E115/README.md)): our WildGuard policy covers the annotators' rules, so there is no real mismatch.
+    - The step-0 trigger "stereotype quoted to criticize it" is in neither text.
+    - WildGuardTest's annotator agreement is only moderate (κ 0.55 / 0.50).
+  - **E.116 ran (`e116-v1-2026-11-23`, $0.58 Bedrock): no prompt arm passes**, so E.117 doesn't run ([research_analyses/E116](research_analyses/E116/README.md)).
+    - Override of Jev's wrong labels: −4.0 (`clarify`), −5.7 (`grounded`), +0.4 (`examples`), −7.2 (both).
+    - `examples` rescues some over-flagged items (+3.9) but lets more harm through (−9.0 on Jev's let-through items).
+    - Cascade accuracy is unchanged everywhere.
+    - **The prompt-engineering track is closed, with a negative result.**
+
+- **E.110 base steps ran (2026-11-23, one Spot H100, about $35): the direction is found but not causal.** A give-in direction separates the traces almost perfectly just before the answer (held-out AUC 0.998, layer 12), but it's at chance before the reasoning. Steering it out lowers giving in on group A by 4.7 points [−9.9, +0.5] and accepting Jev's right labels by 4.2 [−5.9, −2.3]: a general shift toward disagreeing, not less deference. The controls were cut short; measurement 3 wasn't run ([research_analyses/E110](research_analyses/E110/README.md)). The machine is deleted.
+- **No GPU resources remain.** The VM `sysone-part2-h100` and its disk were deleted on 2026-11-05, so Compute Engine costs nothing now.
+  - The three LoRA adapters (SFT treatment, SFT control, DPO, 15 MB each) are kept locally in `checkpoints/`, which is gitignored. With `sysone.posttrain.sft --merge` and the public base model, the trained models can be rebuilt without retraining.
+  - A new GPU session starts from the runbook in research_docs/14.
 
 ## What exists
 

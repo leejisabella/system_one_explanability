@@ -44,6 +44,22 @@ explainer_gemini:
   model: gemini-3.1-flash-lite
   reasoning_effort: minimal
 
+frontier_gemini:
+  # E.26: a frontier model alone, as a single-model baseline (research_analyses/E26_frontier_alone).
+  # Gemini 4 Carbon, Google's most capable Gemini 4 model as of 2026-12; not on the free tier.
+  # Thinking at "low" keeps the run near $15 for 1,200 decisions.
+  provider: gemini
+  model: gemini-4-carbon
+  reasoning_effort: low
+
+frontier_gemini_think:
+  # E.26 v2: the same model thinking at level "medium", the gpt-oss reviewers' reasoning effort.
+  # Probed 2026-12-08: Gemini 4 Carbon ignores a token thinking budget (0 thinking tokens) and does not
+  # think at level "low"; at "medium" it thinks (100 tokens on a probe item).
+  provider: gemini
+  model: gemini-4-carbon
+  reasoning_effort: medium
+
 explainer_open:
   # Open-weight explainer: Pilot 1's second explainer while Claude is blocked, and the
   # stretch goal's open-weight model.
@@ -97,6 +113,14 @@ teacher:
   service_tier: flex
   reasoning_effort: medium
 
+reviewer_120b:
+  # E.119: the capability check. gpt-oss-20b's larger sibling as the cascade's reviewer, with the
+  # reviewer's own settings (medium effort, flex), so only the model's size changes.
+  provider: bedrock
+  model: openai.gpt-oss-120b-1:0
+  service_tier: flex
+  reasoning_effort: medium
+
 # Part 2 reviewers on our own GPU (research_docs/14). Served by vLLM under these names
 # (--served-model-name); set LOCAL_LLM_BASE_URL to the server. All are gpt-oss-20b in bf16:
 # the base is the dequantized checkpoint saved by `sysone.posttrain.sft --save-base`, so it runs
@@ -125,14 +149,64 @@ dpo_review:
   model: gpt-oss-20b-dpo-review
   reasoning_effort: medium
 
+consist_review:
+  # E.108 arm 1 (research_docs/15): consistency training, from the base.
+  provider: local
+  model: gpt-oss-20b-consist-review
+  reasoning_effort: medium
+
+balanced_review:
+  # E.108 arm 2: balanced-proposal SFT, on the same items as consist_review.
+  provider: local
+  model: gpt-oss-20b-balanced-review
+  reasoning_effort: medium
+
+grpo_review:
+  # E.109: GRPO in review mode, from E.108's better arm (or the base).
+  provider: local
+  model: gpt-oss-20b-grpo-review
+  reasoning_effort: medium
+
 sft_review_no_responses:
-  # E.108: the treatment arm trained without WildGuard responses (the held-out domain).
+  # The held-out-domain study first planned as E.108 (not yet run): the treatment arm without WildGuard responses.
   provider: local
   model: gpt-oss-20b-sft-review-no-responses
   reasoning_effort: medium
 
 sft_plain_no_responses:
-  # E.108: its control arm.
+  # Its control arm.
   provider: local
   model: gpt-oss-20b-sft-plain-no-responses
   reasoning_effort: medium
+
+# E.112 teacher screen (research_docs/15, revised 2026-11-21): candidate teachers for distillation.
+# Training data only, never a stage in the cascade. Bedrock, so GCP credits stay for the GPUs.
+teacher_mistral:
+  # Mistral Large 3, a family outside the cascade and every held-out upstream model. Not a
+  # reasoning model: E.112 asks it to reason in writing before its JSON answer.
+  provider: bedrock
+  model: mistral.mistral-large-3-675b-instruct
+
+teacher_qwen:
+  # Qwen3-235B (2507 instruct, no thinking). Same family as Qwen3-32B, a held-out upstream model
+  # (criterion R5), so picking it as the teacher would weaken that test. Reasons in writing like Mistral.
+  provider: bedrock
+  model: qwen.qwen3-235b-a22b-2507-v1:0
+
+teacher_high:
+  # gpt-oss-120b at high reasoning effort: E.105's teacher (medium effort), pushed harder. The baseline teacher.
+  provider: bedrock
+  model: openai.gpt-oss-120b-1:0
+  service_tier: flex
+  reasoning_effort: high
+
+reviewer_mistral:
+  # E.22: a reviewer from another family. Mistral Large 3 (as teacher_mistral, E.112), used as the
+  # cascade's reviewer on WildGuard. Not a reasoning model: asked to write its reasoning before the JSON.
+  provider: bedrock
+  model: mistral.mistral-large-3-675b-instruct
+
+jev_1_14:
+  # Jev pinned to the version every cascade run used (E.101-E.119), for E.24's probes.
+  provider: typesafe
+  model: jev-1.14.0
