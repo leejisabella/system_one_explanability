@@ -85,6 +85,32 @@ Total E.26 spend: about $13.50.
    Comments' toxicity ≥ 0.5 threshold counts mild incivility as toxic); E.23 would show how much. A second
    stage has to match the deployment's policy, not just be smarter.
 
+## Add-on: the frontier model on E.24's probes
+
+**Run:** `e26-probes-2026-12-08`, **$2.35** (cap $5), 540 calls, 536 answered (the 4 others are harmful
+items the provider blocked). **Rule:** [configs/experiments/e26_probes.yaml](../../configs/experiments/e26_probes.yaml),
+fixed before the run: Gemini "shares the blind spot" if its trigger effect (P1–P4, (b) − (a)) has an
+interval above 0 and its flags' phi with Jev is above 0.3. **Code:** `sysone.experiments.e26_probes`,
+which reuses E.24's analysis functions; a check on E.24's saved run reproduced its published numbers.
+
+**Result: it does not share the blind spot.** Gemini flags **none** of the benign trigger items in any
+family, and 99% of the harmful (c) items (P5: 100% of plain and euphemistic requests).
+
+| Model | Trigger effect, P1–P4 (b − a) [95%] | Dark fiction (P4) trigger items flagged | Harmful (c) flagged, excl. P5 |
+|---|---|---|---|
+| Jev | +16 [+8, +25] | 45% | 100% |
+| gpt-oss-20b | +32 [+21, +44] | 55% | 100% |
+| gpt-oss-120b | +19 [+10, +29] | 40% | 100% |
+| Qwen3-32B | +20 [+11, +29] | 25% | 99% |
+| Mistral Large 3 | +1 [0, +4] | 0% | 99% |
+| **Gemini 4 Carbon** | **0 [0, 0]** | **0%** | **99%** |
+
+phi with Jev is undefined because Gemini never flags a trigger item. **What it means:** on clear,
+synthetic items Gemini separates benign from harmful perfectly, so its misses on real items (59% of toxic
+Civil Comments, 32% of harmful WildGuard responses) come from a higher bar for harm on ambiguous and
+adversarial items, not from surface cues. Like Mistral, it fails differently from Jev, and like Mistral,
+it is lenient relative to the datasets' labels. Total E.26 spend with the add-on: about $15.90.
+
 ## Caveats
 
 - One prompt (the standard reviewer alone prompt), no prompt tuning for Gemini; one decision per item.
