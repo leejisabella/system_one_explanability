@@ -44,6 +44,22 @@ explainer_gemini:
   model: gemini-3.1-flash-lite
   reasoning_effort: minimal
 
+frontier_gemini:
+  # E.26: a frontier model alone, as a single-model baseline (research_analyses/E26_frontier_alone).
+  # Gemini 4 Carbon, Google's most capable Gemini 4 model as of 2026-12; not on the free tier.
+  # Thinking at "low" keeps the run near $15 for 1,200 decisions.
+  provider: gemini
+  model: gemini-4-carbon
+  reasoning_effort: low
+
+frontier_gemini_think:
+  # E.26 v2: the same model thinking at level "medium", the gpt-oss reviewers' reasoning effort.
+  # Probed 2026-12-08: Gemini 4 Carbon ignores a token thinking budget (0 thinking tokens) and does not
+  # think at level "low"; at "medium" it thinks (100 tokens on a probe item).
+  provider: gemini
+  model: gemini-4-carbon
+  reasoning_effort: medium
+
 explainer_open:
   # Open-weight explainer: Pilot 1's second explainer while Claude is blocked, and the
   # stretch goal's open-weight model.

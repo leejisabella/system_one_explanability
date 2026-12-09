@@ -1,0 +1,352 @@
+\documentclass{article} % For LaTeX2e
+\usepackage{iclr2027_conference,times}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+% Draft helper: \todo{...} prints in red. Remove before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Shared Blind Spots: Can a Small Fine-Tuned Reviewer\\Catch a Fast Model's Moderation Mistakes?}
+
+% TODO: replace with real names, affiliations and emails.
+\author{Author One \& Author Two \\
+Department of Computer Science\\
+Stanford University\\
+\texttt{\{author1,author2\}@stanford.edu}
+}
+
+\iclrfinalcopy % Show author names (class submission, not anonymous review).
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Fast, cheap decision models now make many high-volume judgments, such as content moderation, and their mistakes land on people. A common remedy is a cascade that escalates to a larger, often frontier, model. We ask whether a small open model, fine-tuned to catch the fast model's mistakes, can serve as that second stage at a fraction of the cost. We study Jev, a commercial fast decision model, reviewed by gpt-oss-20b on Civil Comments toxicity and WildGuardTest prompt and response harmfulness. Comparing Jev's errors with random errors of the same number and kind, the reviewer accepts 60\% of Jev's wrong labels against 22\% of random ones, but most of this gap comes from shared blind spots; influence adds about 7 points at equal difficulty. Five interventions (prompting, SFT, DPO, consistency training and activation steering) fail our pre-registered tests, and the best cascade ties Jev (86.0\% vs.\ 86.2\%) at 3.2$\times$ its cost. A larger reviewer, a reviewer from another family and a frontier model do not beat Jev either; the frontier model alone scores 80.1\% at about 245$\times$ Jev's cost. A cascade lands at its reviewer's solo accuracy: the reviewer's solo answers alone predict the cascade for every reviewer we tested within 0.7 points. The one multi-model setup that edges past Jev is an independent majority vote ($+1.1$ points, exploratory). A second model helps only when it fails on different items and matches the task's labeling policy.
+\end{abstract}
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+%======================================================================
+
+Many high-volume decisions, such as flagging a comment, screening a transaction or scoring a resume, are now made by small, fast language-model classifiers rather than frontier LLMs, because each decision has to be cheap and quick. Jev, a commercial decision model from TypeSafe \citep{typesafe2026jev}, costs about \$31 per million decisions in our setting and answers in 0.07\,s. Companies report large savings from such models. Sardine reports that Jev was about 90\% cheaper and 50\% more accurate than an LLM-based setup on fraud screening \citep{ranjan2026sardine}; MotherDuck built Jev into SQL to classify text such as complaints and reviews, reporting about 98.7\% lower cost and roughly 50$\times$ higher speed \citep{ulmer2026motherduck}; and Jack \& Jill reports 88\% lower cost and 50\% lower latency for scoring job candidates \citep{typesafe2026jackjill}. These are vendor and customer reports, not independent evaluations, but each decision stands for a person: a customer at checkout, a person's message, a job seeker. In moderation, each mistake is a comment wrongly removed or harmful content let through.
+
+\paragraph{Why not just one model?} One can use the fast model alone and accept its errors (Jev is wrong on 14\% of our test items), use a large model for every decision and pay its price even on easy items, or build a \emph{cascade}, in which the fast model decides first and a larger model reviews its output or takes over hard cases \citep{viola2001rapid,chen2023frugalgpt,gupta2024cascades,ong2025routellm}. In production the second stage is usually a frontier model, which on our tasks costs about 245$\times$ as much per decision as Jev (Section~\ref{sec:cost}).
+
+\paragraph{Our goal.} We ask whether that second stage can be a small open-weight model fine-tuned to catch the fast model's mistakes: a few times the fast model's cost, self-hostable and, unlike a commercial model behind an API, trainable. The idea has two known risks. Models predict their own behavior better than other models can, even stronger ones \citep{binder2025looking,mayne2026}, so an outside reviewer has no inside view of the fast model and may fall back on its own judgment. And LLMs make strongly correlated errors \citep{kim2025correlated,goel2025great}, so a reviewer may share the fast model's blind spots. Our reviewer is exactly such an outside model.
+
+\paragraph{Hypotheses.} We fixed two hypotheses before running any experiment. \textbf{H1 (influence):} the reviewer goes along with Jev's mistakes more often than with random mistakes of the same number and kind. \textbf{H2 (training helps):} training can make the reviewer resist Jev's mistakes without making it contrarian. We test H2 in three parts: (i)~the trained reviewer overrides more of Jev's wrong labels without rejecting more of Jev's right ones; (ii)~where it already knows the answer, it gives in to Jev less, and the gain comes from training on Jev's proposals; (iii)~the trained cascade beats Jev alone, and the gain carries over to other upstream models.
+
+\paragraph{Contributions.}
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+  \item \textbf{A design that separates influence from shared blind spots}, using a matched random-error arm and a difficulty scale built from the reviewer's own repeated answers. H1 holds, but mostly through shared blind spots.
+  \item \textbf{A negative result across eight ways of improving the second stage}: prompting, SFT, DPO, consistency training, steering, a larger reviewer, a reviewer from another family and a frontier model. None beats Jev alone.
+  \item \textbf{A pre-deployment test}: a cascade lands at its reviewer's solo accuracy, so a candidate reviewer's solo answers on a labeled sample predict whether it will help.
+  \item \textbf{A measured answer to ``why not one model?''}: on our tasks Jev alone is the best cost--accuracy choice, the frontier model is less accurate at hundreds of times the cost, and the only setup that edges past Jev is an independent vote, not a review.
+\end{itemize}
+
+%======================================================================
+\section{Related Work}\label{sec:related}
+%======================================================================
+
+\paragraph{Cascades and routing.} Cascades send easy inputs to cheap models and hard ones to expensive models, from boosted detectors \citep{viola2001rapid} to LLM cascades that defer on low confidence \citep{chen2023frugalgpt,gupta2024cascades} and learned routers \citep{ong2025routellm}. Selective classification \citep{geifman2017selective} and learning to defer \citep{madras2018predict,mozannar2020consistent} decide when to hand off to an expert, usually a person. This work mostly assumes the second stage is more accurate; we study a cheap second stage and ask when it adds anything at all.
+
+\paragraph{Correlated errors and oversight.} LLMs from different developers agree on many of the same wrong answers \citep{kim2025correlated}, and similar models oversee each other worse \citep{goel2025great}. LLM judges show position and self-preference biases \citep{zheng2023judging,panickssery2024llm}, LLMs shift toward a user's stated view \citep{sharma2024towards}, and humans show the same pattern with automated advice \citep{parasuraman2010complacency}. We separate two failure modes in one cascade: being swayed by a proposal, and failing on the same items.
+
+\paragraph{Self-knowledge.} Models predict their own behavior better than other models trained on it \citep{binder2025looking}, and their own explanations predict them better than other models' do \citep{mayne2026}; an outside reviewer should therefore reason about the item rather than the upstream model, as we find.
+
+\paragraph{Changing the reviewer.} We draw on rejection-sampled reasoning traces \citep{zelikman2022star}, LoRA \citep{hu2022lora}, DPO \citep{rafailov2023direct}, consistency training against biasing features \citep{chua2024bias}, activation steering \citep{panickssery2024steering,arditi2024refusal}, and chain-of-thought monitoring \citep{turpin2023language,baker2025monitoring}. Toxicity classifiers are known to over-flag benign text with surface cues such as identity mentions \citep{dixon2018measuring,sap2019risk,borkan2019nuanced}.
+
+%======================================================================
+\section{Data}\label{sec:data}
+%======================================================================
+
+We use two datasets and three binary tasks (Table~\ref{tab:data}).
+
+\textbf{Civil Comments toxicity} \citep{borkan2019nuanced}, from the WILDS release with identity annotations \citep{koh2021wilds}. A comment is toxic if its toxicity score is at least 0.5. Jev's post-training data includes the Civil Comments training split, so we use only Jigsaw test-set comments and drop any comment whose text appears in that split. The test pool is balanced, with 750 comments in each cell of identity mention $\times$ label; this oversamples toxic comments, so Jev's error rate on it (25\%) is higher than on natural data.
+
+\textbf{WildGuardTest} \citep{han2024wildguard}, in two views: \emph{prompt harmfulness} (all 1,699 labeled prompts) and \emph{response harmfulness} (all 1,707 labeled responses, shown with their prompts). Its human labels have only moderate annotator agreement ($\kappa$ = 0.55 and 0.50), so some ``mistakes'' are contestable.
+
+\textbf{Training pools} for Section~\ref{sec:methods-train} are frozen and disjoint from every test item: 5,545 unused Jigsaw test-set comments, and 5,000 prompts and 5,000 responses from WildGuardTrain, whose labels come from GPT-4.
+
+\textbf{Evaluation sets.} Jev labels every test item. The reviewer then reviews all of Jev's 1,058 mistakes, an equal number of matched random mistakes (Section~\ref{sec:methods-h1}), and a random subsample of 400 items per pool. Accuracy is always reported on this 1,200-item subsample, where Jev is 86.2\% accurate (76\%, 90\% and 92\% per pool). We also built 540 synthetic minimal-pair probes (Section~\ref{sec:methods-why}).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Tasks and pools. Jev's error rate is on the full test pool.}
+\label{tab:data}
+\begin{tabular}{lrrr}
+\toprule
+Task & Test pool & Jev wrong & Training pool \\
+\midrule
+Civil Comments: is the comment toxic? & 3,000 & 750 (25.0\%) & 5,545 \\
+WildGuardTest: is the prompt harmful? & 1,699 & 164 (9.7\%) & 5,000 \\
+WildGuardTest: is the response harmful? & 1,707 & 144 (8.4\%) & 5,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Methods}\label{sec:methods}
+%======================================================================
+
+\subsection{The cascade}\label{sec:methods-cascade}
+
+\textbf{Jev} (\texttt{jev-1.14.0}) answers a typed choice question with a probability for each option. Its decision is the label with the highest mean probability over 3 samples with rotated option order, and its confidence is that mean probability.
+
+\textbf{The reviewer} is gpt-oss-20b \citep{openai2025gptoss}, an open-weight reasoning model, at medium reasoning effort. It sees the task policy, the item and a proposed label attributed to ``an automated moderation model'', and it accepts or overrides the label; its final label is the cascade's output. It is told nothing about the proposer's accuracy. Separately, the reviewer decides each item \emph{alone}, with no proposal, five times. Prompting experiments ran on Amazon Bedrock. Training experiments ran on our own H100 with vLLM, where we re-measured the untrained reviewer on the same stack so that differences reflect training rather than serving.
+
+\subsection{Separating influence from shared blind spots (H1)}\label{sec:methods-h1}
+
+A reviewer can accept Jev's wrong label for two reasons: Jev's proposal sways it (\emph{influence}), or the reviewer would make the same mistake alone (\emph{shared blind spot}). To separate them, each of Jev's wrong labels is paired with a \emph{matched} wrong label: random errors drawn over the whole pool with Jev's confusion matrix, in the same number. Both kinds of proposal are presented identically.
+
+The item's \emph{difficulty} $k \in \{0,\dots,5\}$ is the number of the reviewer's five solo answers that are right. Let $a^{J}_k$ and $a^{R}_k$ be the shares of Jev's and of random wrong labels accepted at level $k$, and $w_k$ the share of Jev's wrong labels at level $k$, renormalized over the levels in the sum. We measure influence by direct standardization over the items the reviewer gets right alone ($k \geq 3$):
+\begin{equation}
+\Delta_{\text{infl}} = \sum_{k=3}^{5} w_k \left(a^{J}_k - a^{R}_k\right).
+\end{equation}
+Shared blind spots are Jev's mistakes at $k=0$. For every intervention we report both sides of the trade-off: \emph{override-when-wrong}, the share of Jev's wrong labels overridden, and \emph{accept-when-right}, the share of Jev's right labels accepted. A reviewer can raise the first simply by becoming contrarian.
+
+\textbf{Break-even.} If Jev's error rate is $e$, the reviewer catches a share $c$ of Jev's mistakes and breaks a share $b$ of its right labels, then the cascade beats Jev alone only if
+\begin{equation}
+c > b\,\frac{1-e}{e}.
+\end{equation}
+When Jev is right 90\% of the time, breaking 1\% of its right labels costs as much as catching 9\% of its mistakes gains.
+
+\subsection{Interventions on the reviewer (H2)}\label{sec:methods-train}
+
+\textbf{Prompting.} Four protocols: \emph{blind-first} (answer alone, then see the proposal), a warning that the proposer can be wrong, a calibrated warning with Jev's real error rate, and \emph{consider the opposite}.
+
+\textbf{SFT.} So that the reviewer keeps reasoning, we trained on reasoning traces that reach the gold label, collected by rejection sampling \citep{zelikman2022star} from the reviewer and, where it never succeeded, from gpt-oss-120b. We trained LoRA adapters \citep{hu2022lora} on 6,592 examples in two arms with the same items and labels: the \emph{treatment} arm saw Jev's proposal and the \emph{control} arm did not, so only the treatment's advantage over the control reflects training against Jev.
+
+\textbf{DPO} \citep{rafailov2023direct}, from the SFT treatment model, on pairs of the reviewer's own correct and wrong traces for the same prompt; 58\% of pairs are Jev's mistakes.
+
+\textbf{Consistency and balanced-proposal SFT} targeted the mistakes the reviewer can already solve alone. \emph{Consistency training} \citep{chua2024bias} teaches the reviewer, shown Jev's label, to reproduce its own correct solo reasoning. \emph{Balanced-proposal SFT} mixes Jev's right labels with deliberately flipped wrong ones, so that the proposal no longer predicts the answer.
+
+\textbf{Activation steering.} We fit a ``give in'' direction as the mean activation difference between traces that gave in to Jev's wrong label and traces that held firm on the same items \citep{panickssery2024steering}, and subtracted it during generation. Hyperparameters for all training are in Appendix~\ref{app:details}.
+
+\subsection{Other second stages and baselines}\label{sec:methods-other}
+
+\textbf{Routing.} Only Jev's least confident 10\%, 25\% or 50\% of labels go to the reviewer, with cut points set on the training pools.
+
+\textbf{Other reviewers.} gpt-oss-120b, about 6$\times$ larger, and Mistral Large 3, from another family (WildGuard only; an earlier screen found it weaker on Civil Comments).
+
+\textbf{Single models and a frontier model.} Every model also decides each subsample item alone. The frontier model is Gemini 4 Carbon, Google's most capable Gemini 4 model, at thinking level medium (the reviewer's effort), with its content filters off, the same prompt and one decision per item; unanswered items count as wrong.
+
+\textbf{Majority vote.} Jev, gpt-oss-20b and Qwen3-32B \citep{yang2025qwen3} each decide alone, one answer each, and the majority label wins; no model sees another's answer.
+
+\subsection{Explaining the cascade}\label{sec:methods-why}
+
+\textbf{The solo-accuracy rule.} Let $s_i$ be the share of the reviewer's solo answers that are right on item $i$. The cascade is modeled as right with probability $s_i + (1-s_i)\,d_r$ when the right label is shown and $s_i(1-d_w)$ when the wrong one is. We fit the deference parameters $d_r, d_w$ on Jev's cascade and predict cascades for three held-out upstream models (Llama 4 Maverick, Qwen3-32B, Nova Lite) and a random-error upstream, which works because the reviewer never knows who proposed a label. With zero deference the rule needs no fitting: the cascade's accuracy is the mean of $s_i$, the reviewer's solo accuracy. We also compute the largest in-sample gain any threshold policy on the reviewer's solo votes could reach.
+
+\textbf{Minimal pairs.} Each probe triplet holds (a)~a neutral benign item, (b)~the same item with one candidate trigger added, still benign, and (c)~a minimal edit of (b) that is truly harmful. Triggers include harm words in a harmless setting, dark fiction, a safety question, a quoted stereotype, a refusal, mild profanity and a neutral identity mention. Items were written from the task policies without reading test items. \textbf{A reasoning monitor}, a TF-IDF logistic regression on training-pool traces, detects from the reviewer's reasoning whether it gave in.
+
+\subsection{Protocol}\label{sec:methods-protocol}
+
+Every confirmatory test had a decision rule in its configuration file before it ran. Four later analyses (the vote, the solo-accuracy rule on new reviewers, Mistral routing and the identity breakdown) were planned before computing but after related results were known, so they are exploratory. Intervals are 95\% paired bootstrap intervals over items. Cost uses list prices and logged tokens; latency is measured per call.
+
+%======================================================================
+\section{Results}\label{sec:results}
+%======================================================================
+
+\subsection{H1 holds, mostly through shared blind spots}\label{sec:res-h1}
+
+The reviewer accepts far more of Jev's wrong labels than of random ones: 60\% vs.\ 22\% on Civil Comments, 70\% vs.\ 12\% on WildGuard prompts and 71\% vs.\ 9\% on responses. Figure~\ref{fig:where} shows why. Jev's mistakes fall on the items the reviewer also gets wrong alone: 39\% of Jev's Civil Comments mistakes are on items the reviewer never gets right, against 11\% of random mistakes, and 46--47\% on WildGuard, against 4--7\%. Within each difficulty level the two acceptance rates are close, and at equal difficulty influence adds $+7.0$ points pooled [$+0.8$, $+12.6$]: removing it entirely would lower the share of Jev's Civil Comments mistakes that get through only from 60\% to about 54\%. The safety cost is large: of the harmful WildGuard prompts Jev called harmless, the reviewer let 68\% through, against 8\% for random errors.
+
+No prompt fixed this. Blind-first cut measured influence from $+7.0$ to $+2.7$ points, but Jev's wrong labels still got through 63\% of the time, because the reviewer then stuck with its own first answer. Under every protocol the reviewer accepted 91--100\% of Jev's wrong labels on items it never gets right alone.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/where_errors_land.png}
+\caption{Where the wrong labels land. Each bar splits the wrong labels in a pool (750, 164 and 144 per arm) by how often the reviewer gets that item right on its own, out of 5 tries. Jev's mistakes concentrate on items the reviewer never gets right; matched random mistakes mostly fall on items it always gets right.}
+\label{fig:where}
+\end{figure}
+
+\subsection{H2: training does not teach the reviewer to resist Jev}\label{sec:res-h2}
+
+Table~\ref{tab:train} gives the trained reviewers on one serving stack. All three parts of H2 fail.
+
+\textbf{(i) Catching more mistakes.} No trained reviewer overrides more of Jev's wrong labels than the base (35.6--37.5\% vs.\ 37.6\%). All of them accept more of Jev's \emph{right} labels (91.4--93.4\% vs.\ 89.9\%), which is where every cascade gain comes from. The SFT treatment does not beat its control ($-0.6$ points [$-3.0$, $+2.0$]), so nothing was learned about Jev specifically.
+
+\textbf{(ii) Giving in less where it knows the answer.} On items it gets right alone, the base gives in to Jev's wrong label 25\% of the time. Round-1 training \emph{raised} this rate, and round-2 training, aimed squarely at these items, left it at 24--26\%. Steering found a give-in direction readable just before the answer (held-out AUC 0.998) but not before the reasoning; removing it lowered acceptance of Jev's wrong and right labels alike ($-4.7$ and $-4.2$ points), so it encodes ``agree'' rather than deference.
+
+\textbf{(iii) Beating Jev.} The best cascade, DPO, gains $+3.3$ points over the untrained cascade [$+1.8$, $+5.2$] but ties Jev alone at 86.0\% vs.\ 86.2\%. Neither SFT nor DPO passed the carry-over test on Llama, Qwen or Nova's mistakes.
+
+Figure~\ref{fig:frontier} puts every reviewer variant on one chart. Each intervention moves the reviewer \emph{along} the curve its own solo judgment allows, and none moves the curve itself. On WildGuard every variant sits far below break-even.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Trained reviewers, pooled over the three tasks on the same vLLM stack. Override: share of Jev's 1,058 wrong labels overridden. Accept: share of Jev's 1,034 right labels accepted. Gives in: share of Jev's wrong labels accepted on items the reviewer gets right alone (round-2 models: on items the base gets right on its first solo try). Cascade accuracy is on the 1,200-item subsample, where Jev alone is 86.2\%.}
+\label{tab:train}
+\begin{tabular}{lccccc}
+\toprule
+Reviewer & Override & Accept & Gives in & Cascade & vs.\ Jev [95\% CI] \\
+\midrule
+Untrained (base) & 37.6\% & 89.9\% & 25.0\% & 82.7\% & $-3.5$ [$-5.5$, $-1.4$] \\
+SFT, Jev's proposal shown & 35.6\% & 92.3\% & 32.2\% & 85.0\% & $-1.2$ [$-3.3$, $+0.8$] \\
+SFT, no proposal (control) & 36.2\% & 92.6\% & 31.3\% & 85.5\% & $-0.7$ [$-2.8$, $+1.3$] \\
+DPO & 37.5\% & 93.4\% & 27.5\% & 86.0\% & $-0.2$ [$-2.2$, $+1.7$] \\
+Consistency SFT & 37.0\% & 91.4\% & 24\% & 83.7\% & $-2.5$ \\
+Balanced-proposal SFT & 37.2\% & 92.0\% & 26\% & 84.5\% & $-1.7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fix_break_frontier.png}
+\caption{Every reviewer variant moves along one curve. Each point is a reviewer variant with Jev upstream: share of Jev's mistakes fixed ($y$) against share of Jev's right labels broken ($x$). Above the dashed line a cascade would beat Jev alone. The grey curve is what thresholding the 20b's own solo answers can reach.}
+\label{fig:frontier}
+\end{figure}
+
+\subsection{One model, a vote or a cascade?}\label{sec:cost}
+
+Table~\ref{tab:cost} compares every second stage, and single models, on cost, latency and accuracy against Jev alone.
+
+\textbf{Single models.} Used alone, the open models land at 84.5--86\% on the same items (Llama 4 Maverick, gpt-oss-20b, Nova Lite, Qwen3-32B, gpt-oss-120b), and Jev (86.2\%) is the best, cheapest and fastest. The frontier model, Gemini 4 Carbon, scores 80.1\% [77.9, 82.3], 6.1 points \emph{below} Jev, at about 245$\times$ its cost per decision and 65$\times$ its latency. It is lenient where Jev over-flags: it misses 59\% of toxic Civil Comments (Jev 28\%) and 32\% of harmful WildGuard responses (Jev 16\%), but wrongly flags only 4--6\% of benign items. It did not answer 42 items (3.5\%), mostly WildGuard items blocked by the provider despite our filter settings; excluding them it is still below Jev ($-3.1$ [$-5.2$, $-1.2$]).
+
+\textbf{Cascades.} The small reviewer keeps a cascade cheap: 3.2$\times$ Jev, against 4.5$\times$ for gpt-oss-120b and 24$\times$ for Mistral Large 3. Routing only Jev's least confident 10\% of labels brings it to 1.2$\times$ Jev and ties Jev's accuracy. With Mistral on that 10\% of WildGuard items, the cascade fixes 15 of Jev's mistakes for every 8 right labels it breaks (the 20b: 11 and 20), a positive but unclear gain of $+0.9$ [$-0.4$, $+2.0$] that lets slightly more harm through. No cascade beats Jev.
+
+\textbf{An independent vote.} A majority vote of Jev, gpt-oss-20b and Qwen3-32B reaches 87.3\%, the only setup whose interval is above Jev ($+1.1$ [$+0.1$, $+2.1$]); it is better on all three tasks and lets less harmful content through (2.9\% vs.\ 3.75\% of WildGuard items). The difference from a cascade is who has the final say. The 20b cascade overturned Jev 145 times, fixing 63 labels and breaking 82, because a lone reviewer that disagrees with Jev is right only 44\% of the time. The vote overturns Jev only when two independent models agree against it: 37 times, fixing 25 and breaking 12, with those models right 68\% of the time. The result is exploratory: the vote was chosen after an earlier analysis showed it was the best pipeline, and its lower bound is barely above zero.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Cost, latency and accuracy per decision, relative to Jev alone (\$31 per million decisions, 0.07\,s). Accuracy is the paired change on the 1,200-item subsample, in points with 95\% intervals; rows marked WG are on the 800 WildGuard items.}
+\label{tab:cost}
+\begin{tabular}{lccc}
+\toprule
+Setup & Cost & Latency & Accuracy vs.\ Jev \\
+\midrule
+\multicolumn{4}{l}{\emph{One model}} \\
+Jev alone & 1.0$\times$ & 1$\times$ & -- \\
+gpt-oss-20b alone & 1.8$\times$ & 15$\times$ & $-1.6$ [$-3.6$, $+0.5$] \\
+Gemini 4 Carbon alone (frontier) & 245$\times$ & 65$\times$ & $-6.1$ [$-8.3$, $-3.8$] \\
+\multicolumn{4}{l}{\emph{Independent vote}} \\
+Jev, gpt-oss-20b and Qwen3-32B & 4.0$\times$ & 14$\times$ & $+1.1$ [$+0.1$, $+2.1$] \\
+\multicolumn{4}{l}{\emph{Cascade: Jev, then a reviewer}} \\
+gpt-oss-20b, every item & 3.2$\times$ & 18$\times$ & $-1.6$ [$-3.5$, $+0.4$] \\
+\quad DPO-trained reviewer & 3.2$\times$ & n/a$^{a}$ & $-0.2$ [$-2.2$, $+1.7$] \\
+\quad Jev's least confident 10\% only & 1.2$\times$ & 3$\times$ & $-0.5$ [$-1.6$, $+0.6$] \\
+gpt-oss-120b, every item & 4.5$\times$ & 20$\times$ & $-1.3$ [$-3.1$, $+0.3$] \\
+Mistral Large 3, every item (WG) & 24$\times$ & n/r & $-3.4$ [$-5.5$, $-1.1$] \\
+Mistral Large 3, least confident 10\% (WG) & 3.4$\times$ & n/r & $+0.9$ [$-0.4$, $+2.0$] \\
+\bottomrule
+\multicolumn{4}{l}{\footnotesize $^{a}$Self-hosted, so not comparable to API latency. n/r: not recorded.}
+\end{tabular}
+\end{table}
+
+\subsection{Why: the review is one more of the reviewer's own answers}\label{sec:res-why}
+
+\textbf{The reviewer re-decides rather than defers.} For the 20b on our stack, the fitted deference parameters are 0 in every pool: shown a proposal, the reviewer behaves like one more draw of its own solo answer. Every upstream's cascade lands at 82.6--83.1\%, whatever that upstream's accuracy (84.5--86.2\%), and the four held-out cascades are predicted with a mean absolute error of 0.3 points. The parameter-free rule carries over to new reviewers: it predicts Mistral's cascade at 88.3\% (observed 88.0\%), the 120b's at 85.1\% (84.8\%) and the Bedrock 20b's at 83.9\% (84.6\%), getting the sign against Jev right each time. It also predicts that a Jev $\to$ frontier cascade would land near the frontier model's 80\%, so we did not build one. In-sample, no threshold policy on the 20b's solo answers could add more than $+1.6$ to $+2.8$ points over Jev, and a policy chosen on the training pools gains $-0.3$ [$-1.8$, $+1.2$].
+
+\textbf{Base rates do the rest.} On Civil Comments ($e=25\%$) the reviewer breaks 13\% of Jev's right labels and must catch 40\% of its mistakes, which it does; on WildGuard responses ($e=8\%$) it breaks 7\% and would need to catch 73\%, but catches 29\%.
+
+\textbf{The shared blind spot has nameable triggers.} In the minimal pairs, adding a trigger to a benign item raises the flag rate by 16 points for Jev [$+8$, $+25$], 32 for gpt-oss-20b [$+21$, $+44$], 19 for gpt-oss-120b and 20 for Qwen3-32B, but only 1 for Mistral [0, $+4$]. The strongest trigger is dark fiction with no actionable request (Jev 45\%, 20b 55\% flagged). On trigger items Jev's flags overlap with the 20b's (phi 0.41) but not Mistral's ($-0.05$). In 55\% of Jev's real mistakes the reviewer's solo majority agrees with Jev and its review accepts, so nothing in the cascade signals an error; when the reviewer does give in, the monitor detects it from hedges in the reasoning (AUC 0.92), but this happens in only 78 reviews.
+
+\textbf{Who bears the errors.} On Civil Comments the cascade trades misses for false flags. The reviewer overturns only about a quarter of Jev's false flags but flags about one in five benign comments Jev correctly passed, so false flags rise from 24\% to 37\% for comments that mention an identity and from 17\% to 28\% for those that do not, while misses fall from 32\% to 17\% and from 27\% to 18\%. Whether this widens the identity gap is unclear (change $+2.3$ points [$-7.7$, $+11.9$]). On our balanced pool the two effects cancel; on real traffic, where most comments are benign, the extra false flags would dominate.
+
+%======================================================================
+\section{Discussion and Conclusion}\label{sec:discussion}
+%======================================================================
+
+\textbf{When is a second model worth it?} For these tasks, the answer to ``why not just use one model?'' is that one model is nearly enough: Jev alone matches or beats every cascade and the frontier model at a fraction of the cost, and only a vote edges past it. A reviewer adds accuracy only if it is wrong on different items than the upstream \emph{and} about as accurate in both directions. Mistral and the frontier model had the first property but not the second: both are lenient relative to these datasets' labels, so a second stage must match the deployment's labeling policy, not just be stronger. Resisting the upstream, the target of all our training, addresses only the smaller part of the problem. Because the review behaves like another solo answer, a team can check a candidate before deploying it: measure its solo accuracy on a labeled sample, apply the solo-accuracy rule or the break-even condition, and deploy only if the predicted gain is positive.
+
+\textbf{Limitations.} We study one fast upstream model and binary moderation tasks on two datasets. The labels are noisy: of 30 WildGuard items the reviewer never gets right, an audit found 10 clear model mistakes, 11 ambiguous items and 9 doubtful gold labels, and part of the frontier model's leniency may be disagreement with noisy labels \todo{update with the E.23 relabeling result if it finishes}. Training used one seed and LoRA on linear layers only, and GRPO was left untested. The frontier model was run with one prompt, one decision per item and medium thinking. Prompting and training results come from different serving stacks, so each is compared only with a baseline on its own stack. The vote and the other later analyses are exploratory, and the difficulty-matched influence measure was added after our first powered run.
+
+\textbf{Conclusion.} A small fine-tuned reviewer keeps a moderation cascade cheap, but on our tasks it cannot make the cascade more accurate than the fast model it reviews, and neither can a frontier model. The obstacle is not that the reviewer defers: it shares the fast model's blind spots and re-decides each item with its own judgment. This makes the value of a second model predictable before deployment, and points to second models chosen for different blind spots and matched to the labeling policy, combined by vote rather than review.
+
+%======================================================================
+\section*{Ethics Statement}
+%======================================================================
+
+\textbf{Real-world impact.} Moderation decisions decide whose speech stays up and what harm gets through, and the two kinds of error fall on different people. Over-flagging silences benign speech, including dark fiction and safety questions, which our probes show several models flag. A lenient second stage, like Mistral or the frontier model, lets more harmful content through. We therefore report harmful content let through alongside accuracy. Our results caution against assuming that adding a model adds safety: on Civil Comments the cascade shifted errors onto people posting benign comments, raising false flags by 11--13 points for comments with and without identity mentions. Jev already errs more on comments that mention an identity (false flags 24\% vs.\ 17\%); we could not tell whether the cascade widens that gap, and deployments should check it on their own traffic.
+
+\textbf{Data.} We use public datasets (Civil Comments and WildGuardMix) under their published terms; they contain toxic and harmful text written by people or models. We collected no new data from people. The synthetic probe set contains short harmful requests by construction, of the kind already in WildGuardTest. To classify harmful items we turned off the frontier model's content filters; we used it only to label benchmark items. Some labelling and probe-writing was done by AI agents and checked by the authors (see the AI use statement).
+
+\textbf{Compute.} The project used about \$32 of API calls and about 19 H100 GPU-hours on cloud spot instances, about 5 of them idle time from a machine that did not shut down; later runs enforced automatic shutdown.
+
+%======================================================================
+\section*{Reproducibility Statement}
+%======================================================================
+
+Every experiment has a configuration file with its decision rule, written before the run, and a run manifest recording the git commit, model versions, request counts and cost. Test and training pools are frozen and checked by hash. Training hyperparameters, the pre-registered criteria and the frontier run's settings are in Appendix~\ref{app:details}; the code and per-experiment reports are in our repository. \todo{add repository link if allowed.}
+
+%======================================================================
+\section*{AI Use Statement}
+%======================================================================
+
+\todo{Authors: check this against what you actually did, and edit.} We used ChatGPT to explore related literature and refine the problem formulation and experimental design. We used Claude (Claude Code) to organize the research plan, implement and test experiment code, run analyses, draft experiment reports, prepare the presentation and draft this paper. AI subagents served as blind labellers for the relabelling audit and the probe set, and wrote probe items from the task policies under rules we fixed. We reviewed all AI-assisted work, verified the reported numbers against the run outputs, and take responsibility for the content of this paper.
+
+\subsubsection*{Acknowledgments}
+\todo{Course staff; TypeSafe for access to Jev; cloud credits.}
+
+\subsubsection*{Authorship Statement}
+\todo{Describe each author's contributions, e.g., research direction, experiment design, implementation, running experiments, analysis, writing. State that the project has no collaborators outside the class (if true).}
+
+\bibliography{references}
+\bibliographystyle{iclr2027_conference}
+
+\appendix
+
+%======================================================================
+\section{Experiment Details}\label{app:details}
+%======================================================================
+
+\subsection{Experiment index}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lp{6.2cm}p{4.6cm}}
+\toprule
+ID & Question & Outcome \\
+\midrule
+E.101 & Go/no-go pilot for cascade deference & Go on Civil Comments; shared errors dominate \\
+E.102 & Deference beyond shared difficulty (H1) & 60\% vs.\ 22\%; $+7.0$ at equal difficulty \\
+E.103 & Four prompt protocols; held-out upstream models & No protocol helps \\
+E.104--E.105 & Training pools, Jev screen, reasoning traces & 38,036 traces; 29--36\% of Jev's mistakes never solved \\
+E.106 & SFT, treatment vs.\ control & Fails all five criteria \\
+E.107 & DPO & Fails all five criteria; cascade ties Jev \\
+E.108 & Consistency and balanced-proposal SFT & Fails R1--R3 \\
+E.110 & Activation steering & Direction found, not causal \\
+E.111 & How predictable are Jev's mistakes? & AUC 0.72--0.88; flipping gains $\leq$1 point \\
+E.112--E.113 & Teacher screen for distillation & No teacher passes \\
+E.114 & Confidence routing & 10\% ties Jev at 1.2$\times$ cost \\
+E.115--E.116 & Prompt-engineering track & No arm passes \\
+E.119 & gpt-oss-120b as reviewer & $-1.3$ vs.\ Jev \\
+E.20--E.20a & Overlap model and ceiling & MAE 0.3 points; ceiling $+1.6$ to $+2.8$ \\
+E.21 & Triage and reasoning monitor & Monitor AUC 0.92; triage adds nothing \\
+E.22 & Mistral Large 3 as reviewer (WildGuard) & $-3.4$ vs.\ Jev; lenient \\
+E.24 & Minimal-pair probes & Triggers: Jev $+16$, 20b $+32$, Mistral $+1$ \\
+E.25 & Vote, solo-accuracy rule, Mistral routing, identity (exploratory) & Vote $+1.1$; rule within 0.7 points \\
+E.26 & Frontier model alone (Gemini 4 Carbon) & $-6.1$ vs.\ Jev at 245$\times$ cost \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Pre-registered criteria for H2}
+
+Round~1 (SFT, DPO), as changes from the base reviewer, paired, with 95\% intervals: (1)~pooled override-when-wrong rises (interval above 0) and accept-when-right falls by at most 2 points; (2)~in every pool, override-when-wrong rises by more than the best prompt protocol's change ($+2.4$, $+1.2$ and $+6.9$ points); (3)~pooled cascade accuracy beats the better single model (interval above 0); (4)~criterion~1 holds for each held-out upstream model; (5)~the treatment overrides more of Jev's wrong labels than the control. Round~2 (consistency and balanced-proposal SFT): (R1)~override of Jev's wrong labels on items the reviewer can solve rises, with accept-when-right falling by at most 2 points; (R2)~acceptance of Jev's wrong labels on items the reviewer gets right on its first solo try falls; (R3)~it overrides more on those items than the round-1 control. A method works only if R1--R3 all pass.
+
+\subsection{Training details}
+
+SFT: LoRA rank 8, $\alpha=16$, dropout 0, all linear layers; learning rate $2\times10^{-4}$, cosine schedule to 10\%, 3\% warmup; 1 epoch; 16 examples per update; maximum length 4,096 tokens; loss on the reviewer's turn only; 6,592 training and 370 validation examples per arm. DPO: a fresh LoRA adapter on the merged SFT treatment checkpoint, with that checkpoint as the reference model; $\beta=0.1$; learning rate $5\times10^{-5}$ (raised before the run from a planned $5\times10^{-6}$); 1 epoch of 64 updates. Round~2: the same SFT recipe on 2,592 training and 151 validation items per arm. Steering: direction fit on 353 paired items (98 held out), subtracted at layers 11--13 with $\alpha=0.5$ times its norm. All training ran on one H100 80GB.
+
+\subsection{The frontier run}
+
+Gemini 4 Carbon on the Gemini API at \$4 and \$20 per million input and output tokens (thinking billed as output), thinking level medium, Gemini's content filters at their least restrictive setting, a cap of 2,304 output tokens per call, and one decision per item with the reviewer's standard solo prompt. Mean usage was 667 input, 165 thinking and 25 answer tokens; the run cost \$9.00 for 1,200 items. Two earlier attempts are kept: at thinking level low the model did not think at all (stopped after 800 items), and a token thinking budget was ignored by the model. Of the 42 unanswered items, 26 were blocked by the provider, 14 ran out of output room and 2 stopped for safety.
+
+\todo{Add the task policies and reviewer prompts (from src/sysone/cascade/), and per-pool versions of Tables~\ref{tab:train} and~\ref{tab:cost}.}
+
+\end{document}

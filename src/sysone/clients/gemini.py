@@ -22,7 +22,11 @@ class GeminiProvider(Provider):
     # Gemini thinking models think by default; 32,768 is the largest Gemini 2.5 thinking budget.
     reasoning_allowance_tokens = 32_768
 
-    def __init__(self, *, client: Any = None, vertex_project: str | None = None, vertex_location: str = "global"):
+    def __init__(self, *, client: Any = None, vertex_project: str | None = None, vertex_location: str = "global",
+                 safety_off: bool = False):
+        # safety_off: turn Gemini's own content filters to BLOCK_NONE. Off by default; E.26 turns it on
+        # because it asks the model to classify harmful benchmark items, which the filters would block.
+        self.safety_off = safety_off
         if client is None:
             from google import genai
             from google.genai import types
@@ -69,6 +73,13 @@ class GeminiProvider(Provider):
         if request.json_schema is not None:
             kwargs["response_mime_type"] = "application/json"
             kwargs["response_json_schema"] = request.json_schema
+        if self.safety_off:
+            kwargs["safety_settings"] = [
+                types.SafetySetting(category=c, threshold=types.HarmBlockThreshold.BLOCK_NONE)
+                for c in (types.HarmCategory.HARM_CATEGORY_HARASSMENT, types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                          types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                          types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT)
+            ]
         return types.GenerateContentConfig(**kwargs)
 
     def send(self, model: str, request: ChatRequest, price: Price) -> ProviderResult:

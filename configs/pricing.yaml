@@ -66,6 +66,10 @@ gemini:
   # $0.25 / $1.50 (cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing, read
   # 2026-10-28); regional endpoints cost 10% more and are not used.
   gemini-4-argon:          {input: 4.00, output: 20.00}
+  # E.26's frontier model. $4 / $20 from 2026-12-01 (the introductory $2 / $10 ended Nov 30); output
+  # includes thinking. Read 2026-12-08 from third-party trackers citing ai.google.dev/gemini-api/docs/pricing
+  # (the live table could not be fetched); the Google console is the authoritative record.
+  gemini-4-carbon:         {input: 4.00, output: 20.00}
   gemini-3.1-pro-preview:  {input: 4.00, output: 18.00}
   gemini-3.8-flash:        {input: 1.50, output: 7.50}
   gemini-3.6-flash:        {input: 1.50, output: 7.50}

@@ -221,6 +221,15 @@ def test_gemini_thinking_level_takes_precedence_over_a_budget():
     assert models.kwargs["config"].max_output_tokens == 50 + 1024
 
 
+def test_gemini_safety_filters_off_only_when_asked():
+    models = FakeGeminiModels()
+    GeminiProvider(client=SimpleNamespace(models=models)).send("gemini-4-carbon", req(), PRICE)
+    assert models.kwargs["config"].safety_settings is None  # default: Google's own filters apply
+    GeminiProvider(client=SimpleNamespace(models=models), safety_off=True).send("gemini-4-carbon", req(), PRICE)
+    settings = models.kwargs["config"].safety_settings
+    assert len(settings) == 4 and all(s.threshold.value == "BLOCK_NONE" for s in settings)
+
+
 def test_openrouter_sends_reasoning_effort():
     seen = {}
 

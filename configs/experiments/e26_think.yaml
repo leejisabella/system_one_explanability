@@ -1,0 +1,32 @@
+# E.26 v2: the frontier model alone, WITH a fixed thinking budget. Same items, prompt and measures as
+# e26.yaml; only the thinking changes.
+# Amendment, 2026-12-08, written before any v2 call: v1 (thinking level "low") turned out not to think
+# at all on these items (0 thinking tokens in the 21-item smoke test and a direct usage check). The user
+# stopped v1 after 800 of 1,200 items ($4.42) and asked for a run with some thinking. v1's 800 answers
+# are kept as a separate, no-thinking condition; v1's accuracy was not examined beyond the 21 smoke items.
+# v2 is the primary frontier baseline for the paper.
+
+source_run: e102-v1-2026-11-04
+samples: [civil_toxicity_pool_v1, wildguard_prompt_full_v1, wildguard_response_full_v1]
+model: frontier_gemini_think      # gemini-4-carbon, thinking level "medium" (the gpt-oss reviewers' effort)
+max_output_tokens: 256            # the visible answer
+reasoning_max_tokens: 2048        # thinking room: total output capped at 256 + 2048 tokens per call
+# Amendment 2 (2026-12-08, before the v2 full run): a token thinking budget of 512 was ignored by the model
+# (21-item smoke run e26-v2-think512-2026-12-08: 0 thinking tokens, $0.06; kept, superseded). Four direct
+# probe calls (about $0.02, not in the ledger) showed level "medium" thinks. v2 runs as
+# e26-v2-medium-2026-12-08.
+safety_off: true
+
+# Measures and rule: as in e26.yaml (primary: frontier alone - Jev alone, paired, pooled, 95% bootstrap;
+# blocked, cut-off or unparseable answers count as wrong). Also reported: thinking tokens used.
+rule: {ci_lower_above: 0.0}
+
+smoke_items_per_pool: 7
+min_parse_rate: 0.95
+workers: 8
+max_consecutive_errors: 10
+# Cap: $20 for v2 on its own (the user, 2026-12-08: "this new run can have a 20 dollar cap; ignore the 4
+# dollars already spent"). v1 spent $4.42 separately.
+run_provider_caps_usd: {gemini: 20.00, typesafe: 0.01}
+bootstrap: 2000
+seed: 26

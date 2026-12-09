@@ -1,0 +1,89 @@
+{
+  "budget": {
+    "per_call_cap_usd": 2.0,
+    "run_cap_usd": 25.0,
+    "run_provider_caps_usd": {
+      "gemini": 20.0,
+      "typesafe": 0.01
+    }
+  },
+  "config": {
+    "bootstrap": 2000,
+    "max_consecutive_errors": 10,
+    "max_output_tokens": 256,
+    "min_parse_rate": 0.95,
+    "model": "frontier_gemini_think",
+    "reasoning_max_tokens": 2048,
+    "rule": {
+      "ci_lower_above": 0.0
+    },
+    "run_provider_caps_usd": {
+      "gemini": 20.0,
+      "typesafe": 0.01
+    },
+    "safety_off": true,
+    "samples": [
+      "civil_toxicity_pool_v1",
+      "wildguard_prompt_full_v1",
+      "wildguard_response_full_v1"
+    ],
+    "seed": 26,
+    "smoke_items_per_pool": 7,
+    "source_run": "e102-v1-2026-11-04",
+    "workers": 8
+  },
+  "experiment": "e26",
+  "finished_at": "2026-12-08T23:50:44.782568+00:00",
+  "git": {
+    "commit": "1f060f6f06ff7e41f79b99d075f21bdadace355f",
+    "dirty": true
+  },
+  "mode": "full",
+  "model": {
+    "alias": "frontier_gemini_think",
+    "model": "gemini-4-carbon",
+    "price_per_m": {
+      "input_per_m": 4.0,
+      "output_per_m": 20.0
+    },
+    "provider": "gemini",
+    "reasoning_effort": "medium",
+    "service_tier": null,
+    "tier_price_per_m": null
+  },
+  "n_items": {
+    "civil_toxicity_pool_v1": 400,
+    "wildguard_prompt_full_v1": 400,
+    "wildguard_response_full_v1": 400
+  },
+  "project_spend_at_start": {
+    "bedrock": {
+      "cap_usd": 50.0,
+      "spent_usd": 15.69553
+    },
+    "gemini": {
+      "cap_usd": 50.0,
+      "spent_usd": 4.770202
+    },
+    "local": {
+      "cap_usd": 0.0,
+      "spent_usd": 0.0
+    },
+    "openrouter": {
+      "cap_usd": 0.0,
+      "spent_usd": 0.0
+    },
+    "typesafe": {
+      "cap_usd": 5.0,
+      "spent_usd": 2.139592
+    }
+  },
+  "run_id": "e26-v2-medium-2026-12-08",
+  "source_run": "e102-v1-2026-11-04",
+  "spent_by_provider": {
+    "gemini": 8.995452
+  },
+  "spent_usd": 8.995452,
+  "started_at": "2026-12-08T23:38:24.403475+00:00",
+  "status": "completed"
+}

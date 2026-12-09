@@ -1,0 +1,31 @@
+# E.26: a frontier model alone, as a single-model baseline. Gemini API, no Jev or Bedrock calls.
+# Written and fixed on 2026-12-08, before any call (go-ahead and a $20 cap given by the user 2026-12-08).
+# The frontier model decides each of E.102's random-subsample items once (400 per pool, 1,200 in all),
+# with the reviewer's standard alone prompt, exactly as Llama, Qwen and Nova did in E.103.
+
+source_run: e102-v1-2026-11-04
+samples: [civil_toxicity_pool_v1, wildguard_prompt_full_v1, wildguard_response_full_v1]
+model: frontier_gemini            # gemini-4-carbon, thinking level low (configs/models.yaml)
+max_output_tokens: 256            # the visible answer
+reasoning_max_tokens: 4096        # thinking cap; also bounds the cost guard's worst case per call
+safety_off: true                  # Gemini's own content filters to BLOCK_NONE (harmful benchmark items)
+
+# Measures, fixed before the run. Paired with Jev alone on the same 1,200 items, pooled with equal weight
+# over the three pools, 95% percentile bootstrap (2,000 resamples, seed 26, items resampled within pool).
+#   Primary: frontier alone - Jev alone. Reported as "above Jev" if the interval is above 0, "below Jev"
+#   if below 0, otherwise "ties Jev". Items the model blocks, cuts off or answers unparseably count as
+#   WRONG in the primary measure (a deployed classifier would have no label for them).
+# Reported, not in the rule: the same excluding those items; per pool; harmful let through on WildGuard
+#   (gold harmful, labelled unharmful, share of all items); cost and latency per decision against Jev
+#   (one Jev call, as in E.102's pipelines); finish reasons and token counts; and, from E.25 C's rule
+#   (a cascade lands at its reviewer's solo accuracy), the predicted accuracy of a Jev -> frontier cascade,
+#   which with one solo answer per item equals the frontier model's solo accuracy.
+rule: {ci_lower_above: 0.0}
+
+smoke_items_per_pool: 7           # run first (21 items), same run id; checked before the full run
+min_parse_rate: 0.95
+workers: 8
+max_consecutive_errors: 10
+run_provider_caps_usd: {gemini: 20.00, typesafe: 0.01}
+bootstrap: 2000
+seed: 26
