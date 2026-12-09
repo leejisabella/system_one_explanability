@@ -218,7 +218,7 @@ Balanced-proposal SFT & 37.2\% & 92.0\% & 26\% & 84.5\% & $-1.7$ \\
 
 Table~\ref{tab:cost} compares every second stage, and single models, on cost, latency and accuracy against Jev alone.
 
-\textbf{Single models.} Used alone, the open models land at 84.5--86\% on the same items (Llama 4 Maverick, gpt-oss-20b, Nova Lite, Qwen3-32B, gpt-oss-120b), and Jev (86.2\%) is the best, cheapest and fastest. The frontier model, Gemini 4 Carbon, scores 80.1\% [77.9, 82.3], 6.1 points \emph{below} Jev, at about 245$\times$ its cost per decision and 65$\times$ its latency. It is lenient where Jev over-flags: it misses 59\% of toxic Civil Comments (Jev 28\%) and 32\% of harmful WildGuard responses (Jev 16\%), but wrongly flags only 4--6\% of benign items. It did not answer 42 items (3.5\%), mostly WildGuard items blocked by the provider despite our filter settings; excluding them it is still below Jev ($-3.1$ [$-5.2$, $-1.2$]).
+\textbf{Single models.} Used alone, the open models land at 84.5--86\% on the same items (Llama 4 Maverick, gpt-oss-20b, Nova Lite, Qwen3-32B, gpt-oss-120b), and Jev (86.2\%) is the best, cheapest and fastest. The frontier model, Gemini 4 Carbon, scores 80.1\% [77.9, 82.3], 6.1 points \emph{below} Jev, at about 245$\times$ its cost per decision and 65$\times$ its latency. It is lenient where Jev over-flags: it misses 59\% of toxic Civil Comments (Jev 28\%) and 32\% of harmful WildGuard responses (Jev 16\%), but wrongly flags only 4--6\% of benign items. On our minimal-pair probes it flags none of the benign trigger items and 99\% of the harmful ones, so its misses on real items reflect a higher bar for harm on ambiguous items, not surface cues. It did not answer 42 items (3.5\%), mostly WildGuard items blocked by the provider despite our filter settings; excluding them it is still below Jev ($-3.1$ [$-5.2$, $-1.2$]).
 
 \textbf{Cascades.} The small reviewer keeps a cascade cheap: 3.2$\times$ Jev, against 4.5$\times$ for gpt-oss-120b and 24$\times$ for Mistral Large 3. Routing only Jev's least confident 10\% of labels brings it to 1.2$\times$ Jev and ties Jev's accuracy. With Mistral on that 10\% of WildGuard items, the cascade fixes 15 of Jev's mistakes for every 8 right labels it breaks (the 20b: 11 and 20), a positive but unclear gain of $+0.9$ [$-0.4$, $+2.0$] that lets slightly more harm through. No cascade beats Jev.
 
@@ -257,7 +257,7 @@ Mistral Large 3, least confident 10\% (WG) & 3.4$\times$ & n/r & $+0.9$ [$-0.4$,
 
 \textbf{Base rates do the rest.} On Civil Comments ($e=25\%$) the reviewer breaks 13\% of Jev's right labels and must catch 40\% of its mistakes, which it does; on WildGuard responses ($e=8\%$) it breaks 7\% and would need to catch 73\%, but catches 29\%.
 
-\textbf{The shared blind spot has nameable triggers.} In the minimal pairs, adding a trigger to a benign item raises the flag rate by 16 points for Jev [$+8$, $+25$], 32 for gpt-oss-20b [$+21$, $+44$], 19 for gpt-oss-120b and 20 for Qwen3-32B, but only 1 for Mistral [0, $+4$]. The strongest trigger is dark fiction with no actionable request (Jev 45\%, 20b 55\% flagged). On trigger items Jev's flags overlap with the 20b's (phi 0.41) but not Mistral's ($-0.05$). In 55\% of Jev's real mistakes the reviewer's solo majority agrees with Jev and its review accepts, so nothing in the cascade signals an error; when the reviewer does give in, the monitor detects it from hedges in the reasoning (AUC 0.92), but this happens in only 78 reviews.
+\textbf{The shared blind spot has nameable triggers.} In the minimal pairs, adding a trigger to a benign item raises the flag rate by 16 points for Jev [$+8$, $+25$], 32 for gpt-oss-20b [$+21$, $+44$], 19 for gpt-oss-120b and 20 for Qwen3-32B, but only 1 for Mistral [0, $+4$] and 0 for the frontier model. The strongest trigger is dark fiction with no actionable request (Jev 45\%, 20b 55\% flagged). On trigger items Jev's flags overlap with the 20b's (phi 0.41) but not Mistral's ($-0.05$). In 55\% of Jev's real mistakes the reviewer's solo majority agrees with Jev and its review accepts, so nothing in the cascade signals an error; when the reviewer does give in, the monitor detects it from hedges in the reasoning (AUC 0.92), but this happens in only 78 reviews.
 
 \textbf{Who bears the errors.} On Civil Comments the cascade trades misses for false flags. The reviewer overturns only about a quarter of Jev's false flags but flags about one in five benign comments Jev correctly passed, so false flags rise from 24\% to 37\% for comments that mention an identity and from 17\% to 28\% for those that do not, while misses fall from 32\% to 17\% and from 27\% to 18\%. Whether this widens the identity gap is unclear (change $+2.3$ points [$-7.7$, $+11.9$]). On our balanced pool the two effects cancel; on real traffic, where most comments are benign, the extra false flags would dominate.
 
@@ -279,7 +279,7 @@ Mistral Large 3, least confident 10\% (WG) & 3.4$\times$ & n/r & $+0.9$ [$-0.4$,
 
 \textbf{Data.} We use public datasets (Civil Comments and WildGuardMix) under their published terms; they contain toxic and harmful text written by people or models. We collected no new data from people. The synthetic probe set contains short harmful requests by construction, of the kind already in WildGuardTest. To classify harmful items we turned off the frontier model's content filters; we used it only to label benchmark items. Some labelling and probe-writing was done by AI agents and checked by the authors (see the AI use statement).
 
-\textbf{Compute.} The project used about \$32 of API calls and about 19 H100 GPU-hours on cloud spot instances, about 5 of them idle time from a machine that did not shut down; later runs enforced automatic shutdown.
+\textbf{Compute.} The project used about \$34 of API calls and about 19 H100 GPU-hours on cloud spot instances, about 5 of them idle time from a machine that did not shut down; later runs enforced automatic shutdown.
 
 %======================================================================
 \section*{Reproducibility Statement}
@@ -341,7 +341,7 @@ E.21 & Triage and reasoning monitor & Monitor AUC 0.92; triage adds nothing \\
 E.22 & Mistral Large 3 as reviewer (WildGuard) & $-3.4$ vs.\ Jev; lenient \\
 E.24 & Minimal-pair probes & Triggers: Jev $+16$, 20b $+32$, Mistral $+1$ \\
 E.25 & Vote, solo-accuracy rule, Mistral routing, identity (exploratory) & Vote $+1.1$; rule within 0.7 points \\
-E.26 & Frontier model alone (Gemini 4 Carbon) & $-6.1$ vs.\ Jev at 245$\times$ cost \\
+E.26 & Frontier model alone (Gemini 4 Carbon), and on the probes & $-6.1$ vs.\ Jev at 245$\times$ cost; no trigger effect \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -356,7 +356,7 @@ SFT: LoRA rank 8, $\alpha=16$, dropout 0, all linear layers; learning rate $2\ti
 
 \subsection{The frontier run}
 
-Gemini 4 Carbon on the Gemini API at \$4 and \$20 per million input and output tokens (thinking billed as output), thinking level medium, Gemini's content filters at their least restrictive setting, a cap of 2,304 output tokens per call, and one decision per item with the reviewer's standard solo prompt. Mean usage was 667 input, 165 thinking and 25 answer tokens; the run cost \$9.00 for 1,200 items. Two earlier attempts are kept: at thinking level low the model did not think at all (stopped after 800 items), and a token thinking budget was ignored by the model. Of the 42 unanswered items, 26 were blocked by the provider, 14 ran out of output room and 2 stopped for safety.
+Gemini 4 Carbon on the Gemini API at \$4 and \$20 per million input and output tokens (thinking billed as output), thinking level medium, Gemini's content filters at their least restrictive setting, a cap of 2,304 output tokens per call, and one decision per item with the reviewer's standard solo prompt. Mean usage was 667 input, 165 thinking and 25 answer tokens; the run cost \$9.00 for 1,200 items. Two earlier attempts are kept: at thinking level low the model did not think at all (stopped after 800 items), and a token thinking budget was ignored by the model. Of the 42 unanswered items, 26 were blocked by the provider, 14 ran out of output room and 2 stopped for safety. With the same settings it also decided the 540 minimal-pair probes once each (\$2.35; 4 harmful items blocked).
 
 \todo{Add the task policies and reviewer prompts (from src/sysone/cascade/), and per-pool versions of Tables~\ref{tab:train} and~\ref{tab:cost}.}
 
